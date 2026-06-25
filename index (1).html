@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>NewsBot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #0f0f13;
+    --bg2: #17171e;
+    --bg3: #1e1e27;
+    --border: rgba(255,255,255,0.08);
+    --text: #f0eef8;
+    --muted: #8b89a0;
+    --purple: #7c6af7;
+    --purple-dim: rgba(124,106,247,0.15);
+    --red: #f05252;
+    --red-dim: rgba(240,82,82,0.12);
+    --amber: #f5a623;
+    --amber-dim: rgba(245,166,35,0.12);
+    --green: #34d399;
+    --green-dim: rgba(52,211,153,0.12);
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+  /* ── Nav ── */
+  .nav { display: flex; background: var(--bg2); border-top: 1px solid var(--border);
+         position: fixed; bottom: 0; left: 0; right: 0; z-index: 100; padding-bottom: env(safe-area-inset-bottom); }
+  .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+              padding: 10px 4px 8px; cursor: pointer; color: var(--muted); font-size: 10px;
+              transition: color 0.15s; border: none; background: none; }
+  .nav-item.active { color: var(--purple); }
+  .nav-icon { font-size: 22px; line-height: 1; }
+
+  /* ── Layout ── */
+  .screen { display: none; padding: 16px 16px 90px; }
+  .screen.active { display: block; }
+  .topbar { display: flex; align-items: center; justify-content: space-between;
+            padding: 14px 16px 10px; position: sticky; top: 0; background: var(--bg); z-index: 50;
+            border-bottom: 1px solid var(--border); }
+  .topbar-title { font-size: 17px; font-weight: 600; }
+  .live-dot { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--green); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+         animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── Cards ── */
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 14px; margin-bottom: 10px; }
+  .card.urgent { border-left: 3px solid var(--red); }
+  .card.hot    { border-left: 3px solid var(--amber); }
+  .card.normal { border-left: 3px solid var(--green); }
+  .card-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 500; }
+  .tag-red    { background: var(--red-dim);   color: var(--red); }
+  .tag-amber  { background: var(--amber-dim); color: var(--amber); }
+  .tag-green  { background: var(--green-dim); color: var(--green); }
+  .tag-gray   { background: rgba(255,255,255,0.06); color: var(--muted); }
+  .tag-purple { background: var(--purple-dim); color: var(--purple); }
+  .card-time  { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .card-title { font-size: 14px; font-weight: 500; line-height: 1.45; margin-bottom: 6px; }
+  .card-text  { font-size: 12px; color: var(--muted); line-height: 1.6; margin-bottom: 12px; }
+  .card-actions { display: flex; gap: 8px; }
+
+  /* ── Buttons ── */
+  .btn { border: none; border-radius: var(--radius-sm); padding: 8px 14px;
+         font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.15s; }
+  .btn:active { opacity: 0.7; }
+  .btn-primary { background: var(--purple); color: #fff; }
+  .btn-ghost   { background: rgba(255,255,255,0.06); color: var(--muted); }
+  .btn-danger  { background: var(--red-dim); color: var(--red); }
+
+  /* ── Filter tabs ── */
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 12px 16px 0;
+          scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { border: 1px solid var(--border); border-radius: 20px; padding: 5px 14px;
+         font-size: 12px; cursor: pointer; white-space: nowrap; background: none; color: var(--muted); }
+  .tab.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+
+  /* ── Stats ── */
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .stat { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+          padding: 12px 10px; text-align: center; }
+  .stat-num { font-size: 22px; font-weight: 700; }
+  .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  /* ── Source rows ── */
+  .source-row { display: flex; align-items: center; gap: 10px;
+                padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .source-row:last-child { border-bottom: none; }
+  .source-info { flex: 1; }
+  .source-name { font-size: 14px; font-weight: 500; }
+  .source-sub  { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .toggle { width: 40px; height: 22px; border-radius: 11px; border: none; cursor: pointer;
+             position: relative; transition: background 0.2s; flex-shrink: 0; }
+  .toggle.on  { background: var(--purple); }
+  .toggle.off { background: rgba(255,255,255,0.15); }
+  .toggle::after { content:''; position: absolute; width: 18px; height: 18px; border-radius: 50%;
+                   background: #fff; top: 2px; transition: left 0.2s; }
+  .toggle.on::after  { left: 20px; }
+  .toggle.off::after { left: 2px; }
+
+  /* ── Form ── */
+  .section-card { background: var(--bg2); border: 1px solid var(--border);
+                  border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--purple); margin-bottom: 12px;
+                   text-transform: uppercase; letter-spacing: 0.05em; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  .field input, .field select, .field textarea {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 10px 12px; color: var(--text);
+    font-size: 13px; outline: none; }
+  .field textarea { height: 80px; resize: none; line-height: 1.5; }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    border-color: var(--purple); }
+  select option { background: var(--bg3); }
+
+  /* ── Profile avatar ── */
+  .profile-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--purple-dim);
+            display: flex; align-items: center; justify-content: center; font-size: 20px;
+            font-weight: 700; color: var(--purple); flex-shrink: 0; }
+  .profile-name { font-size: 16px; font-weight: 600; }
+  .profile-role { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* ── Channel card ── */
+  .channel-card { display: flex; align-items: center; gap: 10px;
+                  background: var(--bg3); border-radius: var(--radius-sm);
+                  padding: 10px 12px; margin-bottom: 8px; }
+  .ch-avatar { width: 36px; height: 36px; border-radius: 50%; font-size: 16px;
+               display: flex; align-items: center; justify-content: center;
+               background: var(--purple-dim); flex-shrink: 0; }
+  .ch-name { font-size: 13px; font-weight: 500; }
+  .ch-sub  { font-size: 11px; color: var(--muted); }
+
+  /* ── Add source ── */
+  .add-row { display: flex; gap: 8px; margin-top: 12px; }
+  .add-row input { flex: 1; }
+
+  /* ── Save bar ── */
+  .save-bar { margin-top: 16px; }
+  .btn-full { width: 100%; padding: 13px; font-size: 14px; border-radius: var(--radius); }
+
+  /* ── Toast ── */
+  .toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%) translateY(20px);
+           background: var(--purple); color: #fff; border-radius: 20px; padding: 8px 20px;
+           font-size: 13px; opacity: 0; transition: all 0.25s; z-index: 999; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── Loading ── */
+  .loading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px;
+             padding: 20px 0; }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--border);
+             border-top-color: var(--purple); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- ── ЛЕНТА ──────────────────────────────────────────────────────── -->
+<div class="topbar">
+  <span class="topbar-title" id="screen-title">Лента новостей</span>
+  <span class="live-dot"><span class="dot"></span>Live</span>
+</div>
+
+<div class="tabs" id="feed-tabs">
+  <button class="tab active" onclick="filterFeed('all',this)">Все</button>
+  <button class="tab" onclick="filterFeed('urgent',this)">Срочные</button>
+  <button class="tab" onclick="filterFeed('hot',this)">Важные</button>
+  <button class="tab" onclick="filterFeed('normal',this)">Обычные</button>
+</div>
+
+<div id="screen-feed" class="screen active" style="padding-top:8px;">
+  <div id="news-list"></div>
+</div>
+
+<!-- ── ИСТОЧНИКИ ──────────────────────────────────────────────────── -->
+<div id="screen-sources" class="screen">
+  <div class="stats">
+    <div class="stat"><div class="stat-num" style="color:var(--purple)">12</div><div class="stat-lbl">Источников</div></div>
+    <div class="stat"><div class="stat-num">847</div><div class="stat-lbl">Новостей</div></div>
+    <div class="stat"><div class="stat-num" style="color:var(--red)">3</div><div class="stat-lbl">Срочных</div></div>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Мои источники</div>
+    <div id="sources-list"></div>
+    <div class="add-row">
+      <input type="text" id="new-source" placeholder="Добавить источник (URL или название)">
+      <button class="btn btn-primary" onclick="addSource()">+</button>
+    </div>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Фильтр тем</div>
+    <div class="field">
+      <label>Ключевые слова (через запятую)</label>
+      <input type="text" id="keywords" value="ФРС, ставка, ВВП, санкции, биткоин">
+    </div>
+    <div class="field">
+      <label>Исключить слова</label>
+      <input type="text" id="stopwords" value="реклама, спонсор, партнёрский">
+    </div>
+  </div>
+  <div class="save-bar">
+    <button class="btn btn-primary btn-full" onclick="saveSources()">Сохранить источники</button>
+  </div>
+</div>
+
+<!-- ── АССИСТЕНТ ──────────────────────────────────────────────────── -->
+<div id="screen-assistant" class="screen">
+  <div class="section-card">
+    <div class="section-title">Стиль постов</div>
+    <div class="field">
+      <label>Тон канала</label>
+      <select id="tone">
+        <option>Деловой и сдержанный</option>
+        <option>Живой и динамичный</option>
+        <option>Аналитический</option>
+        <option>Нейтральный</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Длина поста</label>
+      <select id="length">
+        <option>Коротко (до 300 символов)</option>
+        <option selected>Средне (300–600 символов)</option>
+        <option>Развёрнуто (600–1000 символов)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Эмодзи</label>
+      <select id="emoji">
+        <option selected>Умеренно</option>
+        <option>Активно</option>
+        <option>Не использовать</option>
+      </select>
+    </div>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Системный промпт</div>
+    <div class="field">
+      <textarea id="system-prompt">Ты редактор новостного Telegram-канала. Пиши посты кратко и по делу. Всегда указывай источник. Используй деловой тон. Выделяй главную мысль в первом предложении.</textarea>
+    </div>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Уведомления</div>
+    <div class="field">
+      <label>Уведомлять при приоритете</label>
+      <select id="notify-level">
+        <option>Только срочные</option>
+        <option selected>Срочные и важные</option>
+        <option>Все новости</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Задержка уведомления</label>
+      <select id="notify-delay">
+        <option selected>Немедленно</option>
+        <option>5 минут</option>
+        <option>15 минут</option>
+      </select>
+    </div>
+  </div>
+  <div class="save-bar">
+    <button class="btn btn-primary btn-full" onclick="saveAssistant()">Сохранить настройки</button>
+  </div>
+</div>
+
+<!-- ── ПРОФИЛЬ ────────────────────────────────────────────────────── -->
+<div id="screen-profile" class="screen">
+  <div class="section-card">
+    <div class="profile-header">
+      <div class="avatar" id="user-avatar">?</div>
+      <div>
+        <div class="profile-name" id="user-name">Загрузка...</div>
+        <div class="profile-role">Контент-редактор</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>Имя</label>
+      <input type="text" id="profile-name">
+    </div>
+    <div class="field">
+      <label>Telegram</label>
+      <input type="text" id="profile-username" readonly style="color:var(--muted)">
+    </div>
+    <div class="field">
+      <label>Email для уведомлений</label>
+      <input type="email" id="profile-email" placeholder="you@example.com">
+    </div>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Каналы</div>
+    <div id="channels-list">
+      <div class="channel-card">
+        <div class="ch-avatar">📢</div>
+        <div style="flex:1"><div class="ch-name">@finance_daily</div><div class="ch-sub">48 200 подписчиков · Основной</div></div>
+        <span class="tag tag-green">Активен</span>
+      </div>
+      <div class="channel-card">
+        <div class="ch-avatar">📊</div>
+        <div style="flex:1"><div class="ch-name">@market_radar</div><div class="ch-sub">12 400 подписчиков</div></div>
+        <span class="tag tag-amber">Пауза</span>
+      </div>
+    </div>
+    <button class="btn btn-ghost" style="margin-top:10px;width:100%">+ Добавить канал</button>
+  </div>
+  <div class="section-card">
+    <div class="section-title">Push-уведомления</div>
+    <div id="notif-toggles">
+      <div class="source-row">
+        <div class="source-info"><div class="source-name">Срочные новости</div></div>
+        <button class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off')"></button>
+      </div>
+      <div class="source-row">
+        <div class="source-info"><div class="source-name">Важные новости</div></div>
+        <button class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off')"></button>
+      </div>
+      <div class="source-row">
+        <div class="source-info"><div class="source-name">Дайджест раз в час</div></div>
+        <button class="toggle off" onclick="this.classList.toggle('on');this.classList.toggle('off')"></button>
+      </div>
+      <div class="source-row">
+        <div class="source-info"><div class="source-name">Ночной режим (23:00–8:00)</div></div>
+        <button class="toggle on" onclick="this.classList.toggle('on');this.classList.toggle('off')"></button>
+      </div>
+    </div>
+  </div>
+  <div class="save-bar">
+    <button class="btn btn-primary btn-full" onclick="saveProfile()">Сохранить профиль</button>
+  </div>
+</div>
+
+<!-- ── НАВИГАЦИЯ ──────────────────────────────────────────────────── -->
+<nav class="nav">
+  <button class="nav-item active" onclick="showScreen('feed',this)" id="nav-feed">
+    <span class="nav-icon">📡</span><span>Лента</span>
+  </button>
+  <button class="nav-item" onclick="showScreen('sources',this)" id="nav-sources">
+    <span class="nav-icon">🔗</span><span>Источники</span>
+  </button>
+  <button class="nav-item" onclick="showScreen('assistant',this)" id="nav-assistant">
+    <span class="nav-icon">🤖</span><span>Ассистент</span>
+  </button>
+  <button class="nav-item" onclick="showScreen('profile',this)" id="nav-profile">
+    <span class="nav-icon">👤</span><span>Профиль</span>
+  </button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+// ── Данные ─────────────────────────────────────────────────────────
+const NEWS = [
+  { type:'urgent', source:'Reuters', category:'Финансы', time:'2 мин',
+    title:'ФРС США экстренно поднимает ключевую ставку на 0.5%',
+    text:'Федеральная резервная система объявила о внеплановом повышении ставки на фоне роста инфляционного давления.' },
+  { type:'urgent', source:'Bloomberg', category:'Рынки', time:'7 мин',
+    title:'S&P 500 падает на 2.3% после заявления ФРС',
+    text:'Американские биржи отреагировали резким снижением. Индекс Dow Jones потерял более 700 пунктов.' },
+  { type:'hot', source:'Ведомости', category:'Технологии', time:'18 мин',
+    title:'Сбер выпускает новую версию GigaChat с поддержкой видео',
+    text:'Обновлённая модель демонстрирует возможность анализа видеоконтента в реальном времени.' },
+  { type:'hot', source:'РБК', category:'Крипто', time:'25 мин',
+    title:'Биткоин пробивает уровень $72 000 на фоне роста ETF',
+    text:'Объём торгов Bitcoin ETF достиг рекордных $4.2 млрд за сутки.' },
+  { type:'normal', source:'Коммерсантъ', category:'Экономика', time:'34 мин',
+    title:'Минэкономики улучшило прогноз ВВП до 2.1%',
+    text:'Рост ВВП ожидается на уровне 2.1%. Основной драйвер — внутренний потребительский спрос.' },
+];
+
+const SOURCES = [
+  { name:'Reuters', sub:'Международный · Высокий приоритет', on:true },
+  { name:'Bloomberg', sub:'Финансы · Высокий приоритет', on:true },
+  { name:'Ведомости', sub:'Россия · Средний приоритет', on:true },
+  { name:'РБК', sub:'Россия · Средний приоритет', on:true },
+  { name:'Коммерсантъ', sub:'Россия · Низкий приоритет', on:false },
+  { name:'Forbes Russia', sub:'Бизнес · Средний приоритет', on:true },
+];
+
+// ── Рендер новостей ────────────────────────────────────────────────
+function tagColor(type) {
+  return type === 'urgent' ? 'tag-red' : type === 'hot' ? 'tag-amber' : 'tag-green';
+}
+function tagLabel(type) {
+  return type === 'urgent' ? '🔴 Срочно' : type === 'hot' ? '🟡 Важно' : '🟢 Обычное';
+}
+
+function renderNews(filter) {
+  const list = document.getElementById('news-list');
+  const items = filter === 'all' ? NEWS : NEWS.filter(n => n.type === filter);
+  list.innerHTML = items.map((n,i) => `
+    <div class="card ${n.type}" id="card-${i}">
+      <div class="card-meta">
+        <span class="tag ${tagColor(n.type)}">${tagLabel(n.type)}</span>
+        <span class="tag tag-gray">${n.source}</span>
+        <span class="tag tag-gray">${n.category}</span>
+        <span class="card-time">${n.time} назад</span>
+      </div>
+      <div class="card-title">${n.title}</div>
+      <div class="card-text">${n.text}</div>
+      <div class="card-actions">
+        <button class="btn btn-primary" onclick="createPost(${i})">✍️ Написать пост</button>
+        <button class="btn btn-ghost" onclick="dismissCard(${i})">Отклонить</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function filterFeed(type, el) {
+  document.querySelectorAll('#feed-tabs .tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  renderNews(type);
+}
+
+function dismissCard(i) {
+  const el = document.getElementById('card-' + i);
+  if (el) { el.style.opacity = '0'; el.style.transform = 'translateX(40px)';
+             el.style.transition = 'all 0.25s'; setTimeout(() => el.remove(), 250); }
+}
+
+// ── Кнопка «Написать пост» — отправляет в бот → n8n ───────────────
+function createPost(i) {
+  const news = NEWS[i];
+  showToast('⏳ Запускаю n8n workflow...');
+  if (tg) {
+    tg.sendData(JSON.stringify({ action: 'create_post', title: news.title,
+                                  source: news.source, type: news.type }));
+    setTimeout(() => tg.close(), 500);
+  } else {
+    showToast('✅ Пост отправлен в бота!');
+  }
+}
+
+// ── Рендер источников ──────────────────────────────────────────────
+function renderSources() {
+  const list = document.getElementById('sources-list');
+  list.innerHTML = SOURCES.map((s,i) => `
+    <div class="source-row">
+      <div class="source-info">
+        <div class="source-name">${s.name}</div>
+        <div class="source-sub">${s.sub}</div>
+      </div>
+      <button class="toggle ${s.on ? 'on' : 'off'}" id="src-toggle-${i}"
+              onclick="toggleSource(${i})"></button>
+    </div>
+  `).join('');
+}
+
+function toggleSource(i) {
+  SOURCES[i].on = !SOURCES[i].on;
+  const btn = document.getElementById('src-toggle-' + i);
+  btn.classList.toggle('on', SOURCES[i].on);
+  btn.classList.toggle('off', !SOURCES[i].on);
+}
+
+function addSource() {
+  const inp = document.getElementById('new-source');
+  const val = inp.value.trim();
+  if (!val) return;
+  SOURCES.push({ name: val, sub: 'Новый · Средний приоритет', on: true });
+  inp.value = '';
+  renderSources();
+  showToast('✅ Источник добавлен');
+}
+
+function saveSources() {
+  const data = { action: 'save_sources', sources: SOURCES,
+                 keywords: document.getElementById('keywords').value,
+                 stopwords: document.getElementById('stopwords').value };
+  if (tg) tg.sendData(JSON.stringify(data));
+  showToast('✅ Источники сохранены');
+}
+
+// ── Сохранение ассистента ──────────────────────────────────────────
+function saveAssistant() {
+  const data = { action: 'save_settings',
+                 tone: document.getElementById('tone').value,
+                 length: document.getElementById('length').value,
+                 emoji: document.getElementById('emoji').value,
+                 system_prompt: document.getElementById('system-prompt').value,
+                 notify_level: document.getElementById('notify-level').value,
+                 notify_delay: document.getElementById('notify-delay').value };
+  if (tg) tg.sendData(JSON.stringify(data));
+  showToast('✅ Настройки сохранены');
+}
+
+// ── Профиль ────────────────────────────────────────────────────────
+function loadProfile() {
+  const user = tg?.initDataUnsafe?.user;
+  if (user) {
+    const name = [user.first_name, user.last_name].filter(Boolean).join(' ');
+    document.getElementById('user-name').textContent = name || 'Пользователь';
+    document.getElementById('user-avatar').textContent = (name[0] || '?').toUpperCase();
+    document.getElementById('profile-name').value = name;
+    document.getElementById('profile-username').value = '@' + (user.username || 'username');
+  } else {
+    document.getElementById('user-name').textContent = 'Алексей П.';
+    document.getElementById('user-avatar').textContent = 'А';
+    document.getElementById('profile-name').value = 'Алексей Петров';
+    document.getElementById('profile-username').value = '@alex_p';
+  }
+}
+
+function saveProfile() {
+  const data = { action: 'save_profile',
+                 name: document.getElementById('profile-name').value,
+                 email: document.getElementById('profile-email').value };
+  if (tg) tg.sendData(JSON.stringify(data));
+  showToast('✅ Профиль сохранён');
+}
+
+// ── Навигация ──────────────────────────────────────────────────────
+const TITLES = { feed:'Лента новостей', sources:'Источники', assistant:'Настройки', profile:'Профиль' };
+function showScreen(id, el) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('screen-' + id).classList.add('active');
+  el.classList.add('active');
+  document.getElementById('screen-title').textContent = TITLES[id];
+  const tabs = document.getElementById('feed-tabs');
+  if (tabs) tabs.style.display = id === 'feed' ? 'flex' : 'none';
+  window.scrollTo(0, 0);
+}
+
+// ── Toast ──────────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ── Инициализация ──────────────────────────────────────────────────
+renderNews('all');
+renderSources();
+loadProfile();
+document.getElementById('feed-tabs').style.display = 'flex';
+
+// Кнопка MainButton в Telegram
+if (tg) {
+  tg.MainButton.setText('✍️ Написать статью');
+  tg.MainButton.show();
+  tg.MainButton.onClick(() => {
+    tg.sendData(JSON.stringify({ action: 'write_article' }));
+    tg.close();
+  });
+}
+</script>
+</body>
+</html>
